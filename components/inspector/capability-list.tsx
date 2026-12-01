@@ -1,8 +1,51 @@
 "use client";
 
+import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+
+type CatalogRefresh = {
+  note: string | null;
+  error: string | null;
+  pending: boolean;
+  refresh: () => Promise<void>;
+};
+
+export function CatalogToolbar({ title, refresh }: { title: string; refresh: CatalogRefresh }) {
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">{title}</h3>
+        <Button type="button" variant="outline" size="sm" disabled={refresh.pending} onClick={() => void refresh.refresh()}>
+          <RefreshCw className={cn(refresh.pending && "animate-spin")} />
+          목록 조회
+        </Button>
+      </div>
+      <RefreshStatus note={refresh.note} error={refresh.error} pending={refresh.pending} />
+    </>
+  );
+}
+
+function RefreshStatus({ note, error, pending }: { note: string | null; error: string | null; pending: boolean }) {
+  if (pending) {
+    return (
+      <p className="text-xs text-muted-foreground" role="status">
+        목록을 조회하는 중...
+      </p>
+    );
+  }
+  if (error) {
+    return (
+      <p className="text-xs text-destructive" role="alert">
+        {error}
+      </p>
+    );
+  }
+  if (!note) return null;
+  return <p className="text-xs text-muted-foreground">{note}</p>;
+}
 
 export function CapabilityButton({
   selected,

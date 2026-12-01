@@ -1,9 +1,8 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 
-import { CapabilityButton, DetailEmpty, EmptyCatalog, InspectorSplit } from "@/components/inspector/capability-list";
+import { CapabilityButton, CatalogToolbar, DetailEmpty, EmptyCatalog, InspectorSplit } from "@/components/inspector/capability-list";
 import { ToolOutput } from "@/components/inspector/content-blocks";
 import { ResultView } from "@/components/inspector/result-view";
 import { SchemaFields } from "@/components/inspector/schema-fields";
@@ -12,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { callInspectorTool } from "@/lib/inspector-api";
 import { collectPayload, fieldsFromTool } from "@/lib/inspector-fields";
 import type { CapabilityCatalog, ToolCallResult, ToolDefinition } from "@/lib/inspector-types";
-import { cn } from "@/lib/utils";
 
 type ToolsPanelProps = {
   tools: ToolDefinition[];
@@ -30,14 +28,7 @@ export function ToolsPanel({ tools, sessionId, onCatalog, onSessionLost }: Tools
     <InspectorSplit
       list={
         <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-medium">도구</h3>
-            <Button type="button" variant="outline" size="sm" disabled={refresh.pending} onClick={() => void refresh.refresh()}>
-              <RefreshCw className={cn(refresh.pending && "animate-spin")} />
-              목록 조회
-            </Button>
-          </div>
-          <RefreshStatus note={refresh.note} error={refresh.error} pending={refresh.pending} />
+          <CatalogToolbar title="도구" refresh={refresh} />
           {tools.length === 0 ? (
             <EmptyCatalog>조회된 도구가 없습니다.</EmptyCatalog>
           ) : (
@@ -139,31 +130,4 @@ function ToolTester({
       />
     </div>
   );
-}
-
-export function RefreshStatus({
-  note,
-  error,
-  pending,
-}: {
-  note: string | null;
-  error: string | null;
-  pending: boolean;
-}) {
-  if (pending) {
-    return (
-      <p className="text-xs text-muted-foreground" role="status">
-        목록을 조회하는 중...
-      </p>
-    );
-  }
-  if (error) {
-    return (
-      <p className="text-xs text-destructive" role="alert">
-        {error}
-      </p>
-    );
-  }
-  if (!note) return null;
-  return <p className="text-xs text-muted-foreground">{note}</p>;
 }

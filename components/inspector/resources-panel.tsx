@@ -1,13 +1,11 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 
-import { CapabilityButton, DetailEmpty, EmptyCatalog, InspectorSplit } from "@/components/inspector/capability-list";
+import { CapabilityButton, CatalogToolbar, DetailEmpty, EmptyCatalog, InspectorSplit } from "@/components/inspector/capability-list";
 import { ResourceOutput } from "@/components/inspector/content-blocks";
 import { ResultView } from "@/components/inspector/result-view";
 import { SchemaFields } from "@/components/inspector/schema-fields";
-import { RefreshStatus } from "@/components/inspector/tools-panel";
 import { useCatalogRefresh, useInspectorCall } from "@/components/inspector/use-inspector-action";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,7 +18,6 @@ import type {
   ResourceReadResult,
   ResourceTemplateDefinition,
 } from "@/lib/inspector-types";
-import { cn } from "@/lib/utils";
 
 type Selection = { kind: "resource"; uri: string } | { kind: "template"; uriTemplate: string } | null;
 
@@ -44,14 +41,7 @@ export function ResourcesPanel({ resources, templates, sessionId, onCatalog, onS
     <InspectorSplit
       list={
         <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-medium">리소스</h3>
-            <Button type="button" variant="outline" size="sm" disabled={refresh.pending} onClick={() => void refresh.refresh()}>
-              <RefreshCw className={cn(refresh.pending && "animate-spin")} />
-              목록 조회
-            </Button>
-          </div>
-          <RefreshStatus note={refresh.note} error={refresh.error} pending={refresh.pending} />
+          <CatalogToolbar title="리소스" refresh={refresh} />
           {empty ? (
             <EmptyCatalog>조회된 리소스가 없습니다.</EmptyCatalog>
           ) : (

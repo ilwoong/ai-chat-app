@@ -1,18 +1,15 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 
-import { CapabilityButton, DetailEmpty, EmptyCatalog, InspectorSplit } from "@/components/inspector/capability-list";
+import { CapabilityButton, CatalogToolbar, DetailEmpty, EmptyCatalog, InspectorSplit } from "@/components/inspector/capability-list";
 import { ContentBlocks } from "@/components/inspector/content-blocks";
 import { SchemaFields } from "@/components/inspector/schema-fields";
-import { RefreshStatus } from "@/components/inspector/tools-panel";
 import { useCatalogRefresh, useInspectorCall } from "@/components/inspector/use-inspector-action";
 import { Button } from "@/components/ui/button";
 import { getInspectorPrompt } from "@/lib/inspector-api";
 import { collectPayload, fieldsFromPrompt } from "@/lib/inspector-fields";
 import type { CapabilityCatalog, PromptDefinition, PromptGetResult } from "@/lib/inspector-types";
-import { cn } from "@/lib/utils";
 
 type PromptsPanelProps = {
   prompts: PromptDefinition[];
@@ -30,14 +27,7 @@ export function PromptsPanel({ prompts, sessionId, onCatalog, onSessionLost }: P
     <InspectorSplit
       list={
         <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-medium">프롬프트</h3>
-            <Button type="button" variant="outline" size="sm" disabled={refresh.pending} onClick={() => void refresh.refresh()}>
-              <RefreshCw className={cn(refresh.pending && "animate-spin")} />
-              목록 조회
-            </Button>
-          </div>
-          <RefreshStatus note={refresh.note} error={refresh.error} pending={refresh.pending} />
+          <CatalogToolbar title="프롬프트" refresh={refresh} />
           {prompts.length === 0 ? (
             <EmptyCatalog>조회된 프롬프트가 없습니다.</EmptyCatalog>
           ) : (
