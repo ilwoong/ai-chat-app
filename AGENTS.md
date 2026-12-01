@@ -18,7 +18,7 @@
 
 ### Immutable
 
-- 시크릿은 `.env.local`에만 둔다. `.env*`는 커밋하지 않고, 클라이언트 번들, 로그, 응답에 넣지 않는다.
+- 시크릿은 `.env.local`에만 둔다. `.env.local.example`만 빈 값으로 커밋하고, 그 외 `.env*`는 커밋하지 않는다. 시크릿은 클라이언트 번들, 로그, 응답에 넣지 않는다.
 - Gemini를 포함한 LLM 호출과 MCP 서버 통신은 서버에서만 한다. 브라우저에서 LLM이나 MCP 서버를 직접 호출하지 않는다.
 - 대화와 MCP 서버 설정은 Supabase Postgres에 저장한다. 브라우저는 `NEXT_PUBLIC_SUPABASE_URL`과 publishable key로만 접속하고, 익명 로그인 세션의 `auth.uid()`에 해당하는 행만 RLS로 읽고 쓴다. service role 키는 클라이언트에 넣지 않는다. ORM은 쓰지 않는다. 스키마 변경은 Supabase 마이그레이션으로 한다.
 - `next.config.ts`의 `cacheComponents`와 `partialPrefetching`을 끄지 않는다.
