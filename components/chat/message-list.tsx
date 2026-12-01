@@ -3,6 +3,7 @@
 import type { RefObject } from "react";
 
 import { MarkdownMessage } from "@/components/chat/markdown-message";
+import { ToolCallCard } from "@/components/chat/tool-call-card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { ChatMessage } from "@/lib/chat-types";
 
@@ -30,7 +31,7 @@ export function MessageList({ messages, hydrated, streaming, bottomRef }: Messag
           <ol className="flex flex-col gap-4" aria-live="polite" aria-relevant="additions text">
             {messages.map((message) => {
               const isUser = message.role === "user";
-              const pending = !isUser && streaming && !message.content;
+              const pending = !isUser && streaming && !message.content && !message.toolCalls?.length;
               return (
                 <li key={message.id} className={isUser ? "flex justify-end" : "flex justify-start"}>
                   <article
@@ -46,7 +47,16 @@ export function MessageList({ messages, hydrated, streaming, bottomRef }: Messag
                     ) : isUser ? (
                       message.content
                     ) : (
-                      <MarkdownMessage content={message.content} />
+                      <div className="flex flex-col gap-3">
+                        {message.toolCalls?.map((call) => (
+                          <ToolCallCard key={call.id} call={call} />
+                        ))}
+                        {message.content ? (
+                          <MarkdownMessage content={message.content} />
+                        ) : streaming ? (
+                          <span className="text-muted-foreground">답변을 작성하는 중...</span>
+                        ) : null}
+                      </div>
                     )}
                   </article>
                 </li>

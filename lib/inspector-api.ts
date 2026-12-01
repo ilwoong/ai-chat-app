@@ -21,8 +21,14 @@ export function isInspectorAbort(error: unknown) {
   return error instanceof Error && error.name === "AbortError";
 }
 
+export type LiveInspectorSession = SessionSnapshot & { serverId: string };
+
 export function connectInspector(server: McpServerConfig, signal: AbortSignal) {
   return requestJson<SessionSnapshot>("/api/mcp/sessions", signal, { body: server });
+}
+
+export function loadLiveInspectorSessions(signal: AbortSignal) {
+  return requestJson<{ servers: LiveInspectorSession[] }>("/api/mcp/sessions", signal, { method: "GET" });
 }
 
 export function refreshInspectorCatalog(sessionId: string, signal: AbortSignal) {

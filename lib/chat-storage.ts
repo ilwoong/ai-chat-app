@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-import type { ChatMessage, ChatRole, ChatRoom } from "@/lib/chat-types";
+import { IMAGE_DATA_LIMIT, imageMime } from "@/lib/inspector-image";
+import type { ChatMessage, ChatRole, ChatRoom, ChatToolCall, ChatToolImage, ChatToolState } from "@/lib/chat-types";
 
 const STORAGE_KEY = "ai-chat-history";
 const STORAGE_VERSION = 2;
@@ -26,14 +27,47 @@ function isRole(value: unknown): value is ChatRole {
   return value === "user" || value === "assistant";
 }
 
+function isToolState(value: unknown): value is ChatToolState {
+  return value === "running" || value === "completed" || value === "failed";
+}
+
+function isToolImage(value: unknown): value is ChatToolImage {
+  if (!value || typeof value !== "object") return false;
+  const image = value as Partial<ChatToolImage>;
+  return (
+    imageMime(image.mimeType) !== null &&
+    typeof image.data === "string" &&
+    image.data.length > 0 &&
+    image.data.length <= IMAGE_DATA_LIMIT
+  );
+}
+
+function isToolCall(value: unknown): value is ChatToolCall {
+  if (!value || typeof value !== "object") return false;
+  const call = value as Partial<ChatToolCall>;
+  return (
+    typeof call.id === "string" &&
+    typeof call.serverName === "string" &&
+    typeof call.name === "string" &&
+    isToolState(call.state) &&
+    !!call.arguments &&
+    typeof call.arguments === "object" &&
+    !Array.isArray(call.arguments) &&
+    (call.output === undefined || typeof call.output === "string") &&
+    (call.images === undefined || (Array.isArray(call.images) && call.images.every(isToolImage)))
+  );
+}
+
 function isChatMessage(value: unknown): value is ChatMessage {
   if (!value || typeof value !== "object") return false;
   const message = value as Partial<ChatMessage>;
+  const toolCalls = message.toolCalls;
   return (
     typeof message.id === "string" &&
     isRole(message.role) &&
     typeof message.content === "string" &&
-    typeof message.createdAt === "string"
+    typeof message.createdAt === "string" &&
+    (toolCalls === undefined || (Array.isArray(toolCalls) && toolCalls.every(isToolCall)))
   );
 }
 

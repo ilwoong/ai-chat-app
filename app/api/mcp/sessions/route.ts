@@ -1,5 +1,24 @@
 import { parseConnectBody, readBody, mcpResponse } from "@/lib/mcp/http";
-import { openSession } from "@/lib/mcp/sessions";
+import { listLiveSessions, openSession } from "@/lib/mcp/sessions";
+
+export async function GET(request: Request) {
+  try {
+    const connected = await listLiveSessions(request.signal);
+    return Response.json({
+      servers: connected.map((server) => ({
+        serverId: server.serverId,
+        name: server.serverName,
+        toolCount: server.catalog.tools.length,
+        sessionId: server.sessionId,
+        serverVersion: server.serverVersion,
+        instructions: server.instructions,
+        catalog: server.catalog,
+      })),
+    });
+  } catch (error) {
+    return mcpResponse(error);
+  }
+}
 
 export async function POST(request: Request) {
   try {

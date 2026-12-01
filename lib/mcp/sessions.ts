@@ -1,8 +1,8 @@
 import { Client, SdkError, SdkErrorCode, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/client/stdio";
 
-import type { KeyValuePair, McpServerConfig, SessionSnapshot } from "@/lib/inspector-types";
-import { readCatalog } from "@/lib/mcp/catalog";
+import type { CapabilityCatalog, KeyValuePair, McpServerConfig, SessionSnapshot, ToolDefinition } from "@/lib/inspector-types";
+import { readCatalog, toolDefinition } from "@/lib/mcp/catalog";
 import { McpRouteError, abortError, isAbortError } from "@/lib/mcp/errors";
 
 const IDLE_MS = 30 * 60 * 1000;
@@ -11,6 +11,12 @@ const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-
 type LiveSession = {
   id: string;
   serverId: string;
+  serverName: string;
+  key: string;
+  tools?: ToolDefinition[];
+  catalog?: CapabilityCatalog;
+  serverVersion?: string;
+  instructions?: string;
   client: Client;
   closeTransport: () => Promise<void>;
   createdAt: number;
@@ -38,12 +44,26 @@ function store() {
 }
 
 export function openSession(config: McpServerConfig, signal: AbortSignal) {
+  const key = connectionKey(config);
   return enqueue(config.id, async () => {
-    await closeByServer(config.id);
+    const current = liveSession(config.id);
+    if (current?.key === key) {
+      try {
+        return await snapshot(current, signal);
+      } catch (error) {
+        if (signal.aborted || isAbortError(error)) throw error;
+        await closeSession(current.id).catch(() => undefined);
+      }
+    } else {
+      await closeByServer(config.id);
+    }
+
     const connected = await connectClient(config, signal);
     const session: LiveSession = {
       id: crypto.randomUUID(),
       serverId: config.id,
+      serverName: config.name.trim() || "MCP",
+      key,
       client: connected.client,
       closeTransport: connected.closeTransport,
       createdAt: Date.now(),
@@ -51,23 +71,11 @@ export function openSession(config: McpServerConfig, signal: AbortSignal) {
       queue: Promise.resolve(),
       closed: false,
     };
+    remember(session);
     try {
-      if (signal.aborted) throw abortError();
-      const catalog = await readCatalog(connected.client, signal);
-      if (signal.aborted) throw abortError();
-      remember(session);
-      const version = connected.client.getServerVersion();
-      const instructions = connected.client.getInstructions()?.trim();
-      const snapshot: SessionSnapshot = {
-        sessionId: session.id,
-        serverVersion: version ? `${version.name} ${version.version}` : undefined,
-        instructions: instructions || undefined,
-        catalog,
-      };
-      return snapshot;
+      return await snapshot(session, signal);
     } catch (error) {
-      session.closed = true;
-      await connected.closeTransport().catch(() => undefined);
+      await closeSession(session.id).catch(() => undefined);
       throw error;
     }
   });
@@ -117,6 +125,100 @@ function enqueue<T>(serverId: string, task: () => Promise<T>) {
 async function closeByServer(serverId: string) {
   const id = store().byServer.get(serverId);
   if (id) await closeSession(id);
+}
+
+function liveSession(serverId: string) {
+  const id = store().byServer.get(serverId);
+  if (!id) return null;
+  const session = store().sessions.get(id);
+  if (!session || session.closed || Date.now() - session.lastUsed > IDLE_MS) return null;
+  return session;
+}
+
+export async function listLiveSessions(signal: AbortSignal) {
+  const now = Date.now();
+  const live = [...store().sessions.values()].filter(
+    (session) => !session.closed && now - session.lastUsed <= IDLE_MS,
+  );
+  const sessions: (SessionSnapshot & { serverId: string; serverName: string })[] = [];
+  for (const session of live) {
+    try {
+      const current = session.catalog
+        ? {
+            sessionId: session.id,
+            serverVersion: session.serverVersion,
+            instructions: session.instructions,
+            catalog: session.catalog,
+          }
+        : await snapshot(session, signal);
+      sessions.push({
+        serverId: session.serverId,
+        serverName: session.serverName || "MCP",
+        ...current,
+      });
+    } catch (error) {
+      if (signal.aborted || isAbortError(error)) throw error;
+    }
+  }
+  return sessions;
+}
+
+export async function listConnectedTools(signal: AbortSignal) {
+  const now = Date.now();
+  const live = [...store().sessions.values()].filter(
+    (session) => !session.closed && now - session.lastUsed <= IDLE_MS,
+  );
+  const connected: { serverName: string; sessionId: string; tools: ToolDefinition[] }[] = [];
+  for (const session of live) {
+    if (!session.tools) {
+      try {
+        session.tools = await withSession(session.id, signal, async (client, active) => {
+          const listed = await client.listTools(undefined, { signal: active });
+          return listed.tools.map(toolDefinition);
+        });
+      } catch (error) {
+        if (signal.aborted || isAbortError(error)) throw error;
+        continue;
+      }
+    }
+    if (session.tools.length === 0) continue;
+    connected.push({
+      sessionId: session.id,
+      serverName: session.serverName || "MCP",
+      tools: session.tools,
+    });
+  }
+  return connected;
+}
+
+async function snapshot(session: LiveSession, signal: AbortSignal) {
+  return withSession(session.id, signal, async (client, active) => {
+    const catalog = await readCatalog(client, active);
+    const version = client.getServerVersion();
+    const instructions = client.getInstructions()?.trim();
+    session.tools = catalog.tools;
+    session.catalog = catalog;
+    session.serverVersion = version ? `${version.name} ${version.version}` : undefined;
+    session.instructions = instructions || undefined;
+    const listed: SessionSnapshot = {
+      sessionId: session.id,
+      serverVersion: session.serverVersion,
+      instructions: session.instructions,
+      catalog,
+    };
+    return listed;
+  });
+}
+
+function connectionKey(config: McpServerConfig) {
+  return JSON.stringify({
+    transport: config.transport,
+    command: config.command.trim(),
+    args: config.args.map((arg) => arg.trim()).filter(Boolean),
+    env: pairs(config.env),
+    url: config.url.trim(),
+    headers: pairs(config.headers),
+  });
 }
 
 async function connectClient(config: McpServerConfig, signal: AbortSignal) {

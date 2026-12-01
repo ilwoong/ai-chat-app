@@ -1,7 +1,6 @@
-import { GoogleGenAI } from "@google/genai";
-
 import { parseChatRequest } from "@/lib/chat-request";
-import { geminiErrorMessage, isAbortError } from "@/lib/gemini-error";
+import { runChatTurn } from "@/lib/chat-tools";
+import { isAbortError } from "@/lib/gemini-error";
 
 function jsonError(message: string, status: number) {
   return Response.json({ error: message }, { status });
@@ -36,35 +35,20 @@ export async function POST(request: Request) {
       request.signal.addEventListener("abort", abortUpstream);
 
       try {
-        const ai = new GoogleGenAI({ apiKey });
-        const response = await ai.models.generateContentStream({
-          model,
-          contents: messages.map((message) => ({
-            role: message.role === "assistant" ? "model" : "user",
-            parts: [{ text: message.content }],
-          })),
-          config: {
-            abortSignal: abort.signal,
-            automaticContinuation: false,
-            systemInstruction: "사용자의 언어로 정확하고 간결하게 답한다.",
+        await runChatTurn(
+          { apiKey, model, messages, signal: abort.signal },
+          {
+            text: (text) => controller.enqueue(sseEvent(encoder, { text })),
+            tool: (tool) => controller.enqueue(sseEvent(encoder, { tool })),
+            toolResult: (toolResult) => controller.enqueue(sseEvent(encoder, { toolResult })),
+            error: (message) => controller.enqueue(sseEvent(encoder, { error: message })),
           },
-        });
-
-        for await (const chunk of response) {
-          if (request.signal.aborted) break;
-          const text = chunk.text;
-          if (!text) continue;
-          controller.enqueue(sseEvent(encoder, { text }));
-        }
-
-        if (!request.signal.aborted) {
-          controller.enqueue(encoder.encode("data: [DONE]\n\n"));
-        }
+        );
+        if (!request.signal.aborted) controller.enqueue(encoder.encode("data: [DONE]\n\n"));
       } catch (error) {
         if (request.signal.aborted || isAbortError(error)) return;
-        const status = error instanceof Error && "status" in error ? error.status : undefined;
-        console.error("Gemini request failed", typeof status === "number" ? status : "unknown");
-        controller.enqueue(sseEvent(encoder, { error: geminiErrorMessage(error) }));
+        console.error("Gemini request failed");
+        controller.enqueue(sseEvent(encoder, { error: "응답을 가져오지 못했습니다. 다시 시도해 주세요." }));
       } finally {
         request.signal.removeEventListener("abort", abortUpstream);
         try {
