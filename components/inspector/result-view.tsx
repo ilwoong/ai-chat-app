@@ -1,10 +1,12 @@
+import type { ReactNode } from "react";
+
 export function ResultView({
   result,
   error,
   pending = false,
   empty,
 }: {
-  result: string | null;
+  result: ReactNode;
   error?: string | null;
   pending?: boolean;
   empty: string;
@@ -23,15 +25,22 @@ export function ResultView({
       </p>
     );
   }
-  if (!result) {
+  if (result == null || result === "") {
     return <p className="text-sm text-muted-foreground">{empty}</p>;
   }
+  if (typeof result === "string") {
+    return (
+      <pre
+        className="overflow-auto rounded-lg bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-all"
+        role="status"
+      >
+        {result}
+      </pre>
+    );
+  }
   return (
-    <pre
-      className="overflow-auto rounded-lg bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-all"
-      role="status"
-    >
+    <div className="flex flex-col gap-3" role="status">
       {result}
-    </pre>
+    </div>
   );
 }

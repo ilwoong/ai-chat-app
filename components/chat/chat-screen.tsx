@@ -18,7 +18,7 @@ import {
   useChatStore,
   useIsClient,
 } from "@/lib/chat-storage";
-import type { ChatMessage } from "@/lib/chat-types";
+import type { ChatMessage, ChatToolCall } from "@/lib/chat-types";
 import { cn } from "@/lib/utils";
 
 const EMPTY_MESSAGES: ChatMessage[] = [];
@@ -26,6 +26,45 @@ const EMPTY_MESSAGES: ChatMessage[] = [];
 type ChatScreenProps = {
   model: string;
 };
+
+function keepAssistant(message: ChatMessage, assistantId: string) {
+  if (message.id !== assistantId) return true;
+  return Boolean(message.content.trim() || message.toolCalls?.length);
+}
+
+function applyToolResult(
+  calls: ChatToolCall[] | undefined,
+  result: Pick<ChatToolCall, "id" | "state" | "output" | "images">,
+) {
+  return (calls ?? []).map((call) =>
+    call.id === result.id
+      ? {
+          ...call,
+          state: result.state,
+          ...(result.output !== undefined ? { output: result.output } : {}),
+          ...(result.images?.length ? { images: result.images } : {}),
+        }
+      : call,
+  );
+}
+
+async function loadMcpSummary(signal: AbortSignal) {
+  try {
+    const response = await fetch("/api/mcp/sessions", { signal });
+    if (!response.ok) return "연결된 MCP 서버 없음";
+    const body = (await response.json()) as { servers?: { name?: unknown; toolCount?: unknown }[] };
+    const servers = Array.isArray(body.servers) ? body.servers : [];
+    const tools = servers.reduce((sum, server) => sum + (typeof server.toolCount === "number" ? server.toolCount : 0), 0);
+    if (tools === 0) return "연결된 MCP 서버 없음";
+    const names = servers
+      .map((server) => (typeof server.name === "string" ? server.name : ""))
+      .filter(Boolean)
+      .join(", ");
+    return names ? `${names} · 도구 ${tools}개` : `MCP 도구 ${tools}개`;
+  } catch {
+    return "연결된 MCP 서버 없음";
+  }
+}
 
 function createMessage(role: ChatMessage["role"], content: string): ChatMessage {
   return {
@@ -50,6 +89,7 @@ export function ChatScreen({ model }: ChatScreenProps) {
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [mcpSummary, setMcpSummary] = useState("MCP 연결을 확인하는 중...");
   const abortRef = useRef<AbortController | null>(null);
   const requestId = useRef(0);
   const streamingRoomRef = useRef<string | null>(null);
@@ -57,9 +97,27 @@ export function ChatScreen({ model }: ChatScreenProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const lastMessage = messages.at(-1);
+  const toolMarker = lastMessage?.toolCalls
+    ?.map((call) => `${call.state}:${call.images?.length ?? 0}:${call.output?.length ?? 0}`)
+    .join("|");
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, lastMessage?.id, lastMessage?.content, streaming, error, store.activeId]);
+  }, [messages.length, lastMessage?.id, lastMessage?.content, toolMarker, streaming, error, store.activeId]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const refresh = () => {
+      void loadMcpSummary(controller.signal).then((summary) => {
+        if (!controller.signal.aborted) setMcpSummary(summary);
+      });
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", refresh);
+    };
+  }, [store.activeId]);
 
   function stopStream() {
     const roomId = streamingRoomRef.current;
@@ -70,9 +128,7 @@ export function ChatScreen({ model }: ChatScreenProps) {
     streamingRoomRef.current = null;
     assistantIdRef.current = null;
     if (roomId && assistantId) {
-      updateRoomMessages(roomId, (current) =>
-        current.filter((message) => message.id !== assistantId || message.content.trim()),
-      );
+      updateRoomMessages(roomId, (current) => current.filter((message) => keepAssistant(message, assistantId)));
     }
     setError(null);
     setStreaming(false);
@@ -109,8 +165,20 @@ export function ChatScreen({ model }: ChatScreenProps) {
           received += text;
           const snapshot = received;
           updateRoomMessages(roomId, (current) =>
+            current.map((message) => (message.id === assistantId ? { ...message, content: snapshot } : message)),
+          );
+        },
+        onTool(tool) {
+          updateRoomMessages(roomId, (current) =>
             current.map((message) =>
-              message.id === assistantId ? { ...message, content: snapshot } : message,
+              message.id === assistantId ? { ...message, toolCalls: [...(message.toolCalls ?? []), tool] } : message,
+            ),
+          );
+        },
+        onToolResult(result) {
+          updateRoomMessages(roomId, (current) =>
+            current.map((message) =>
+              message.id === assistantId ? { ...message, toolCalls: applyToolResult(message.toolCalls, result) } : message,
             ),
           );
         },
@@ -121,14 +189,17 @@ export function ChatScreen({ model }: ChatScreenProps) {
 
       if (requestId.current !== id) return;
       if (!received.trim()) {
-        updateRoomMessages(roomId, (current) => current.filter((message) => message.id !== assistantId));
-        setError("응답이 비어 있습니다. 다시 시도해 주세요.");
+        let kept = false;
+        updateRoomMessages(roomId, (current) => {
+          const next = current.filter((message) => keepAssistant(message, assistantId));
+          kept = next.some((message) => message.id === assistantId);
+          return next;
+        });
+        if (!kept) setError("응답이 비어 있습니다. 다시 시도해 주세요.");
       }
     } catch (caught) {
       if (requestId.current !== id) return;
-      updateRoomMessages(roomId, (current) =>
-        current.filter((message) => message.id !== assistantId || message.content.trim()),
-      );
+      updateRoomMessages(roomId, (current) => current.filter((message) => keepAssistant(message, assistantId)));
       if (!controller.signal.aborted) {
         setError(caught instanceof Error ? caught.message : "응답을 가져오지 못했습니다.");
       }
@@ -214,7 +285,11 @@ export function ChatScreen({ model }: ChatScreenProps) {
           </Button>
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-base font-semibold">{active?.title ?? "채팅"}</h1>
-            <p className="truncate text-xs text-muted-foreground">{model}</p>
+            <p className="truncate text-xs text-muted-foreground">
+              {model}
+              <span className="px-1">·</span>
+              {mcpSummary}
+            </p>
           </div>
           <Link
             href="/inspector"

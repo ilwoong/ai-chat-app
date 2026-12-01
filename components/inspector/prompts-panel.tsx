@@ -4,13 +4,13 @@ import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 
 import { CapabilityButton, DetailEmpty, EmptyCatalog, InspectorSplit } from "@/components/inspector/capability-list";
+import { ContentBlocks } from "@/components/inspector/content-blocks";
 import { SchemaFields } from "@/components/inspector/schema-fields";
 import { RefreshStatus } from "@/components/inspector/tools-panel";
 import { useCatalogRefresh, useInspectorCall } from "@/components/inspector/use-inspector-action";
 import { Button } from "@/components/ui/button";
 import { getInspectorPrompt } from "@/lib/inspector-api";
 import { collectPayload, fieldsFromPrompt } from "@/lib/inspector-fields";
-import { describeContent } from "@/lib/inspector-result";
 import type { CapabilityCatalog, PromptDefinition, PromptGetResult } from "@/lib/inspector-types";
 import { cn } from "@/lib/utils";
 
@@ -139,7 +139,9 @@ function PromptTester({
           {result.messages.map((message, index) => (
             <article key={`${message.role}-${index}`} className="rounded-lg border bg-muted/40 px-3 py-3">
               <p className="text-xs font-medium text-muted-foreground">{message.role}</p>
-              <p className="mt-2 text-sm whitespace-pre-wrap break-all">{describeContent(message.content)}</p>
+              <div className="mt-2">
+                <ContentBlocks blocks={message.content} />
+              </div>
             </article>
           ))}
         </div>

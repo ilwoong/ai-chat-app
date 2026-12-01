@@ -4,13 +4,13 @@ import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 
 import { CapabilityButton, DetailEmpty, EmptyCatalog, InspectorSplit } from "@/components/inspector/capability-list";
+import { ToolOutput } from "@/components/inspector/content-blocks";
 import { ResultView } from "@/components/inspector/result-view";
 import { SchemaFields } from "@/components/inspector/schema-fields";
 import { useCatalogRefresh, useInspectorCall } from "@/components/inspector/use-inspector-action";
 import { Button } from "@/components/ui/button";
 import { callInspectorTool } from "@/lib/inspector-api";
 import { collectPayload, fieldsFromTool } from "@/lib/inspector-fields";
-import { describeTool } from "@/lib/inspector-result";
 import type { CapabilityCatalog, ToolCallResult, ToolDefinition } from "@/lib/inspector-types";
 import { cn } from "@/lib/utils";
 
@@ -81,7 +81,6 @@ function ToolTester({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [result, setResult] = useState<ToolCallResult | null>(null);
   const call = useInspectorCall();
-  const view = result ? describeTool(result) : null;
 
   function run() {
     const collected = collectPayload(fields, values);
@@ -133,8 +132,8 @@ function ToolTester({
         </Button>
       </div>
       <ResultView
-        result={view?.result ?? null}
-        error={call.error ?? view?.error}
+        result={result ? <ToolOutput result={result} /> : null}
+        error={call.error}
         pending={call.pending}
         empty="실행 결과가 여기에 표시됩니다."
       />

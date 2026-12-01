@@ -16,14 +16,14 @@ export async function readCatalog(client: Client, signal: AbortSignal): Promise<
   const templates = await client.listResourceTemplates(undefined, options);
   const prompts = await client.listPrompts(undefined, options);
   return {
-    tools: tools.tools.map(toTool),
+    tools: tools.tools.map(toolDefinition),
     resources: resources.resources.map(toResource),
     resourceTemplates: templates.resourceTemplates.map(toTemplate),
     prompts: prompts.prompts.map(toPrompt),
   };
 }
 
-function toTool(tool: { name: string; description?: string; inputSchema: unknown }): ToolDefinition {
+export function toolDefinition(tool: { name: string; description?: string; inputSchema: unknown }): ToolDefinition {
   return {
     name: tool.name,
     description: tool.description,

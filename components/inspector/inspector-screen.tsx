@@ -17,7 +17,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { InspectorRequestError, connectInspector, isInspectorAbort, releaseInspectorSession } from "@/lib/inspector-api";
+import {
+  InspectorRequestError,
+  connectInspector,
+  isInspectorAbort,
+  loadLiveInspectorSessions,
+  releaseInspectorSession,
+} from "@/lib/inspector-api";
 import { parseServers, serializeServers, validateServer } from "@/lib/inspector-config";
 import { setInspectorServers, useInspectorServers } from "@/lib/inspector-storage";
 import type { CapabilityCatalog, McpServerConfig } from "@/lib/inspector-types";
@@ -63,6 +69,7 @@ export function InspectorScreen() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const connectAbort = useRef<AbortController | null>(null);
   const runtimeRef = useRef(runtime);
+  const releasedRef = useRef(new Set<string>());
 
   function commitRuntime(update: (current: Record<string, Runtime>) => Record<string, Runtime>) {
     setRuntime((current) => {
@@ -78,11 +85,42 @@ export function InspectorScreen() {
   useEffect(() => {
     return () => {
       connectAbort.current?.abort();
-      for (const session of Object.values(runtimeRef.current)) {
-        void releaseInspectorSession(session.sessionId);
-      }
     };
   }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    const known = new Set(servers.map((server) => server.id));
+    const controller = new AbortController();
+    void loadLiveInspectorSessions(controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        const sessions = result.servers.filter(
+          (session) => known.has(session.serverId) && !releasedRef.current.has(session.serverId),
+        );
+        if (sessions.length === 0) return;
+        commitRuntime((current) => {
+          const next = { ...current };
+          for (const session of sessions) {
+            if (next[session.serverId] || releasedRef.current.has(session.serverId)) continue;
+            next[session.serverId] = {
+              sessionId: session.sessionId,
+              serverVersion: session.serverVersion,
+              instructions: session.instructions,
+              catalog: session.catalog,
+            };
+          }
+          return next;
+        });
+        setSelectedId((current) => current ?? sessions[0]?.serverId ?? null);
+      })
+      .catch((error: unknown) => {
+        if (isInspectorAbort(error) || controller.signal.aborted) return;
+      });
+    return () => controller.abort();
+    // Restore once when saved servers are ready. Later form edits should not reconnect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
 
   function requestDelete(id: string) {
     const server = servers.find((item) => item.id === id);
@@ -118,6 +156,7 @@ export function InspectorScreen() {
   }
 
   function dropRuntime(id: string) {
+    releasedRef.current.add(id);
     const sessionId = runtimeRef.current[id]?.sessionId;
     commitRuntime((current) => {
       if (!current[id]) return current;
@@ -146,6 +185,7 @@ export function InspectorScreen() {
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
+    releasedRef.current.delete(server.id);
     connectAbort.current?.abort();
     const controller = new AbortController();
     connectAbort.current = controller;
@@ -200,6 +240,7 @@ export function InspectorScreen() {
   function importConfig(text: string) {
     const parsed = parseServers(text);
     if (!parsed.ok) return parsed.error;
+    for (const server of servers) releasedRef.current.add(server.id);
     connectAbort.current?.abort();
     connectAbort.current = null;
     setPending(false);

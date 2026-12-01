@@ -1,10 +1,28 @@
 export type ChatRole = "user" | "assistant";
 
+export type ChatToolState = "running" | "completed" | "failed";
+
+export type ChatToolImage = {
+  mimeType: string;
+  data: string;
+};
+
+export type ChatToolCall = {
+  id: string;
+  serverName: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  state: ChatToolState;
+  output?: string;
+  images?: ChatToolImage[];
+};
+
 export type ChatMessage = {
   id: string;
   role: ChatRole;
   content: string;
   createdAt: string;
+  toolCalls?: ChatToolCall[];
 };
 
 export type ChatRequestMessage = {

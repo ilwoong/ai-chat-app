@@ -4,6 +4,7 @@ import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 
 import { CapabilityButton, DetailEmpty, EmptyCatalog, InspectorSplit } from "@/components/inspector/capability-list";
+import { ResourceOutput } from "@/components/inspector/content-blocks";
 import { ResultView } from "@/components/inspector/result-view";
 import { SchemaFields } from "@/components/inspector/schema-fields";
 import { RefreshStatus } from "@/components/inspector/tools-panel";
@@ -12,7 +13,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { readInspectorResource } from "@/lib/inspector-api";
 import { collectPayload, fillTemplate, templateParams } from "@/lib/inspector-fields";
-import { describeResource } from "@/lib/inspector-result";
 import type {
   CapabilityCatalog,
   InspectorField,
@@ -142,7 +142,7 @@ function ResourceTester({
         </Button>
       </div>
       <ResultView
-        result={result ? describeResource(result) : null}
+        result={result ? <ResourceOutput result={result} /> : null}
         error={call.error}
         pending={call.pending}
         empty="읽은 내용이 여기에 표시됩니다."
@@ -212,7 +212,7 @@ function TemplateTester({
         </Button>
       </div>
       <ResultView
-        result={result ? describeResource(result) : null}
+        result={result ? <ResourceOutput result={result} /> : null}
         error={call.error}
         pending={call.pending}
         empty="읽은 내용이 여기에 표시됩니다."
