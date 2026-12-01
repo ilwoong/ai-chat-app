@@ -9,6 +9,7 @@ import { ConfigDialog } from "@/components/inspector/config-dialog";
 import { ConnectionForm } from "@/components/inspector/connection-form";
 import { ServerSidebar } from "@/components/inspector/server-sidebar";
 import { StorageAlert } from "@/components/storage-alert";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -28,7 +29,6 @@ import {
 import { parseServers, serializeServers, validateServer } from "@/lib/inspector-config";
 import { setInspectorServers, useInspectorServers, useInspectorStorageError } from "@/lib/inspector-storage";
 import type { CapabilityCatalog, McpServerConfig } from "@/lib/inspector-types";
-import { cn } from "@/lib/utils";
 
 type Runtime = {
   sessionId: string;
@@ -278,9 +278,12 @@ export function InspectorScreen() {
           </h1>
           <p className="truncate text-xs text-muted-foreground">서버를 연결하고 도구, 리소스, 프롬프트를 확인합니다.</p>
         </div>
-        <Link href="/" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "ml-auto")}>
-          채팅
-        </Link>
+        <div className="ml-auto flex items-center gap-2">
+          <ThemeToggle />
+          <Link href="/" className={buttonVariants({ variant: "outline", size: "sm" })}>
+            채팅
+          </Link>
+        </div>
       </header>
       <div className="flex min-h-0 flex-1">
         <ServerSidebar

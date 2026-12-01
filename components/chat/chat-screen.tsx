@@ -8,6 +8,7 @@ import { ChatSidebar } from "@/components/chat/chat-sidebar";
 import { Composer } from "@/components/chat/composer";
 import { MessageList } from "@/components/chat/message-list";
 import { StorageAlert } from "@/components/storage-alert";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { readChatStream } from "@/lib/chat-stream";
 import {
@@ -22,7 +23,6 @@ import {
   useChatStore,
 } from "@/lib/chat-storage";
 import type { ChatMessage, ChatToolCall } from "@/lib/chat-types";
-import { cn } from "@/lib/utils";
 
 const EMPTY_MESSAGES: ChatMessage[] = [];
 
@@ -298,14 +298,17 @@ export function ChatScreen({ model }: ChatScreenProps) {
               {mcpSummary}
             </p>
           </div>
-          <Link
-            href="/inspector"
-            className={cn(buttonVariants({ variant: "outline", size: "sm" }), "ml-auto")}
-            aria-label="MCP 인스펙터"
-          >
-            <Cable />
-            <span className="max-sm:sr-only">인스펙터</span>
-          </Link>
+          <div className="ml-auto flex items-center gap-2">
+            <ThemeToggle />
+            <Link
+              href="/inspector"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+              aria-label="MCP 인스펙터"
+            >
+              <Cable />
+              <span className="max-sm:sr-only">인스펙터</span>
+            </Link>
+          </div>
         </header>
 
         <MessageList
