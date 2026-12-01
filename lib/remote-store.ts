@@ -20,6 +20,9 @@ export function createRemoteStore<T>(options: RemoteStoreOptions<T>) {
   let ready = false;
   let storageError: string | null = null;
   let hydration: Promise<void> | null = null;
+  let generation = 0;
+  let peer: BroadcastChannel | null = null;
+  let pagehideBound = false;
 
   const queue = createFlushController({
     write: persistSnapshot,
@@ -66,29 +69,52 @@ export function createRemoteStore<T>(options: RemoteStoreOptions<T>) {
 
   function ensureHydrated() {
     if (!hydration) {
+      const current = generation;
       hydration = hydrate().catch((error: unknown) => {
-        hydration = null;
+        if (current === generation) hydration = null;
         throw error;
       });
     }
     return hydration;
   }
 
+  function reset() {
+    generation += 1;
+    peer?.close();
+    peer = null;
+    snapshot = options.empty;
+    acked = structuredClone(options.empty);
+    ready = false;
+    storageError = null;
+    hydration = null;
+    emitChange();
+  }
+
   async function hydrate() {
+    const current = generation;
     const loaded = await options.load();
+    if (current !== generation) return;
     snapshot = loaded.value;
     acked = structuredClone(loaded.value);
     ready = true;
     if (loaded.corruptLocal) setStorageError(options.corruptMessage);
     emitChange();
-    const channel = new BroadcastChannel(options.channel);
-    channel.onmessage = (event: MessageEvent<unknown>) => {
-      if (!options.acceptPeer(event.data)) return;
-      snapshot = event.data;
-      acked = structuredClone(event.data);
-      emitChange();
-    };
-    window.addEventListener("pagehide", () => queue.flush());
+    peer?.close();
+    try {
+      peer = new BroadcastChannel(options.channel);
+      peer.onmessage = (event: MessageEvent<unknown>) => {
+        if (!options.acceptPeer(event.data)) return;
+        snapshot = event.data;
+        acked = structuredClone(event.data);
+        emitChange();
+      };
+    } catch {
+      peer = null;
+    }
+    if (!pagehideBound) {
+      pagehideBound = true;
+      window.addEventListener("pagehide", () => queue.flush());
+    }
   }
 
   function useSnapshot() {
@@ -110,6 +136,7 @@ export function createRemoteStore<T>(options: RemoteStoreOptions<T>) {
     commit,
     flush: () => queue.flush(),
     getSnapshot: () => snapshot,
+    reset,
     useSnapshot,
     useReady,
     useStorageError,

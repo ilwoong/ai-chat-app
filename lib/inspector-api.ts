@@ -1,3 +1,5 @@
+"use client";
+
 import type {
   CapabilityCatalog,
   McpServerConfig,
@@ -6,6 +8,7 @@ import type {
   SessionSnapshot,
   ToolCallResult,
 } from "@/lib/inspector-types";
+import { authorizedInit } from "@/lib/supabase/session";
 
 export class InspectorRequestError extends Error {
   readonly status: number;
@@ -65,7 +68,7 @@ export function getInspectorPrompt(
 
 export async function releaseInspectorSession(sessionId: string) {
   try {
-    await fetch(sessionPath(sessionId), { method: "DELETE" });
+    await fetch(sessionPath(sessionId), await authorizedInit({ method: "DELETE" }));
   } catch {
     // The server also closes an idle session on its own.
   }
@@ -79,12 +82,15 @@ function sessionPath(sessionId: string, action?: string) {
 async function requestJson<T>(path: string, signal: AbortSignal, init?: { method?: string; body?: unknown }) {
   let response: Response;
   try {
-    response = await fetch(path, {
-      method: init?.method ?? "POST",
-      headers: init?.body === undefined ? undefined : { "content-type": "application/json" },
-      body: init?.body === undefined ? undefined : JSON.stringify(init.body),
-      signal,
-    });
+    response = await fetch(
+      path,
+      await authorizedInit({
+        method: init?.method ?? "POST",
+        headers: init?.body === undefined ? undefined : { "content-type": "application/json" },
+        body: init?.body === undefined ? undefined : JSON.stringify(init.body),
+        signal,
+      }),
+    );
   } catch (error) {
     if (isInspectorAbort(error)) throw error;
     throw new InspectorRequestError("인스펙터 서버에 연결하지 못했습니다.", 0);

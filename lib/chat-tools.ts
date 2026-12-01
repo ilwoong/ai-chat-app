@@ -51,12 +51,13 @@ export async function runChatTurn(
     model: string;
     messages: ChatRequestMessage[];
     signal: AbortSignal;
+    userId: string;
   },
   emit: Emit,
 ) {
   let connected: ConnectedTool[] = [];
   try {
-    connected = await declarations(input.signal);
+    connected = await declarations(input.userId, input.signal);
   } catch (error) {
     if (input.signal.aborted || isAbortError(error)) return;
     emit.error("연결된 MCP 도구를 읽지 못했습니다.");
@@ -104,7 +105,7 @@ export async function runChatTurn(
         emit.error("도구 호출이 너무 많아 답변을 마무리하지 못했습니다.");
         return;
       }
-      contents.push({ role: "user", parts: await Promise.all(calls.map((call) => runCall(call, connected, input.signal, emit))) });
+      contents.push({ role: "user", parts: await Promise.all(calls.map((call) => runCall(call, connected, input.userId, input.signal, emit))) });
     }
   } catch (error) {
     if (input.signal.aborted || isAbortError(error)) return;
@@ -112,8 +113,8 @@ export async function runChatTurn(
   }
 }
 
-async function declarations(signal: AbortSignal) {
-  const groups = await listConnectedTools(signal);
+async function declarations(userId: string, signal: AbortSignal) {
+  const groups = await listConnectedTools(userId, signal);
   const used = new Set<string>();
   const tools: ConnectedTool[] = [];
   for (const group of groups) {
@@ -134,7 +135,7 @@ async function declarations(signal: AbortSignal) {
   return tools;
 }
 
-async function runCall(call: FunctionCall, tools: ConnectedTool[], signal: AbortSignal, emit: Emit): Promise<Part> {
+async function runCall(call: FunctionCall, tools: ConnectedTool[], userId: string, signal: AbortSignal, emit: Emit): Promise<Part> {
   const id = call.id?.trim() || crypto.randomUUID();
   const name = call.name ?? "";
   const match = tools.find((tool) => tool.declaration.name === name);
@@ -151,7 +152,7 @@ async function runCall(call: FunctionCall, tools: ConnectedTool[], signal: Abort
     return functionResult(call, { error: output });
   }
   try {
-    const result = await withSession(match.sessionId, signal, (client, active) =>
+    const result = await withSession(userId, match.sessionId, signal, (client, active) =>
       client.callTool({ name: match.toolName, arguments: args }, { signal: active }),
     );
     const presented = presentToolResult(result);

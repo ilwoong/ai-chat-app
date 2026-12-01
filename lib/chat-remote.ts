@@ -1,9 +1,9 @@
 "use client";
 
-import { CHAT_STORAGE_KEY, isChatMessage, readLocalChat } from "@/lib/chat-record";
+import { CHAT_STORAGE_KEY, isChatMessage } from "@/lib/chat-record";
 import type { ChatMessage, ChatRoom, ChatStore } from "@/lib/chat-types";
 import { getSupabase } from "@/lib/supabase/browser";
-import { ensureUserId } from "@/lib/supabase/session";
+import { requireUserId } from "@/lib/supabase/session";
 
 type RoomRow = {
   id: string;
@@ -24,24 +24,18 @@ type MessageRow = {
 };
 
 export async function loadChatStore() {
-  const remote = await fetchRemote();
-  const local = readLocalChat();
-  if (local === "corrupt") return { store: remote, corruptLocal: remote.rooms.length === 0 };
-  if (!local) return { store: remote, corruptLocal: false };
-
-  const known = new Set(remote.rooms.map((room) => room.id));
-  const extra = local.rooms.filter((room) => !known.has(room.id));
-  const imported = remote.rooms.length === 0 ? local : { activeId: remote.activeId, rooms: [...remote.rooms, ...extra] };
-  const shouldWrite = remote.rooms.length === 0 ? local.rooms.length > 0 : extra.length > 0;
-  const store = shouldWrite ? withActiveRoom(imported) : remote;
-  if (shouldWrite) await syncChatStore(remote, store);
-  localStorage.removeItem(CHAT_STORAGE_KEY);
+  const store = await fetchRemote();
+  try {
+    localStorage.removeItem(CHAT_STORAGE_KEY);
+  } catch {
+    // 예전 브라우저 저장소를 지우지 못해도 계정 대화는 유지한다.
+  }
   return { store, corruptLocal: false };
 }
 
 export async function syncChatStore(previous: ChatStore, next: ChatStore) {
   const supabase = getSupabase();
-  const userId = await ensureUserId();
+  const userId = await requireUserId();
   const previousRooms = new Map(previous.rooms.map((room) => [room.id, room]));
   const nextIds = new Set(next.rooms.map((room) => room.id));
 
@@ -77,7 +71,7 @@ export async function syncChatStore(previous: ChatStore, next: ChatStore) {
 
 async function fetchRemote(): Promise<ChatStore> {
   const supabase = getSupabase();
-  const userId = await ensureUserId();
+  const userId = await requireUserId();
   const [roomsResult, messagesResult, preferenceResult] = await Promise.all([
     supabase
       .from("chat_rooms")
@@ -193,10 +187,4 @@ function messageChanged(previous: ChatMessage | undefined, next: ChatMessage) {
     previous.createdAt !== next.createdAt ||
     JSON.stringify(previous.toolCalls ?? []) !== JSON.stringify(next.toolCalls ?? [])
   );
-}
-
-function withActiveRoom(store: ChatStore): ChatStore {
-  if (store.rooms.length === 0) return { activeId: "", rooms: [] };
-  const activeId = store.rooms.some((room) => room.id === store.activeId) ? store.activeId : store.rooms[0].id;
-  return { activeId, rooms: store.rooms };
 }

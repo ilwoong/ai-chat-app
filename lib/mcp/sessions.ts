@@ -10,6 +10,7 @@ const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-
 
 type LiveSession = {
   id: string;
+  userId: string;
   serverId: string;
   serverName: string;
   key: string;
@@ -43,24 +44,25 @@ function store() {
   return globalStore.__aiChatMcpSessions;
 }
 
-export function openSession(config: McpServerConfig, signal: AbortSignal) {
+export function openSession(userId: string, config: McpServerConfig, signal: AbortSignal) {
   const key = connectionKey(config);
-  return enqueue(config.id, async () => {
-    const current = liveSession(config.id);
+  return enqueue(userId, config.id, async () => {
+    const current = liveSession(userId, config.id);
     if (current?.key === key) {
       try {
         return await snapshot(current, signal);
       } catch (error) {
         if (signal.aborted || isAbortError(error)) throw error;
-        await closeSession(current.id).catch(() => undefined);
+        await dropSession(current).catch(() => undefined);
       }
     } else {
-      await closeByServer(config.id);
+      await closeByServer(userId, config.id);
     }
 
     const connected = await connectClient(config, signal);
     const session: LiveSession = {
       id: crypto.randomUUID(),
+      userId,
       serverId: config.id,
       serverName: config.name.trim() || "MCP",
       key,
@@ -75,14 +77,20 @@ export function openSession(config: McpServerConfig, signal: AbortSignal) {
     try {
       return await snapshot(session, signal);
     } catch (error) {
-      await closeSession(session.id).catch(() => undefined);
+      await dropSession(session).catch(() => undefined);
       throw error;
     }
   });
 }
 
-export function withSession<T>(id: string, signal: AbortSignal, run: (client: Client, signal: AbortSignal) => Promise<T>) {
+export function withSession<T>(
+  userId: string,
+  id: string,
+  signal: AbortSignal,
+  run: (client: Client, signal: AbortSignal) => Promise<T>,
+) {
   const session = take(id);
+  if (session.userId !== userId) throw missingSession();
   const job = session.queue.then(() => {
     if (signal.aborted) throw abortError();
     if (session.closed) throw missingSession();
@@ -96,24 +104,32 @@ export function withSession<T>(id: string, signal: AbortSignal, run: (client: Cl
   return job;
 }
 
-export async function closeSession(id: string) {
+export async function closeSession(userId: string, id: string) {
   if (!SESSION_ID.test(id)) throw missingSession();
   const session = store().sessions.get(id);
   if (!session || session.closed) return;
+  if (session.userId !== userId) throw missingSession();
+  await dropSession(session);
+}
+
+async function dropSession(session: LiveSession) {
+  if (session.closed) return;
   session.closed = true;
   if (session.timer) clearTimeout(session.timer);
   const sessions = store();
-  sessions.sessions.delete(id);
-  if (sessions.byServer.get(session.serverId) === id) sessions.byServer.delete(session.serverId);
+  sessions.sessions.delete(session.id);
+  const key = ownerKey(session.userId, session.serverId);
+  if (sessions.byServer.get(key) === session.id) sessions.byServer.delete(key);
   await session.closeTransport().catch(() => undefined);
 }
 
-function enqueue<T>(serverId: string, task: () => Promise<T>) {
+function enqueue<T>(userId: string, serverId: string, task: () => Promise<T>) {
   const sessions = store();
-  const previous = sessions.openings.get(serverId) ?? Promise.resolve();
+  const key = ownerKey(userId, serverId);
+  const previous = sessions.openings.get(key) ?? Promise.resolve();
   const current = previous.then(task, task);
   sessions.openings.set(
-    serverId,
+    key,
     current.then(
       () => undefined,
       () => undefined,
@@ -122,23 +138,24 @@ function enqueue<T>(serverId: string, task: () => Promise<T>) {
   return current;
 }
 
-async function closeByServer(serverId: string) {
-  const id = store().byServer.get(serverId);
-  if (id) await closeSession(id);
+async function closeByServer(userId: string, serverId: string) {
+  const id = store().byServer.get(ownerKey(userId, serverId));
+  const session = id ? store().sessions.get(id) : undefined;
+  if (session) await dropSession(session);
 }
 
-function liveSession(serverId: string) {
-  const id = store().byServer.get(serverId);
+function liveSession(userId: string, serverId: string) {
+  const id = store().byServer.get(ownerKey(userId, serverId));
   if (!id) return null;
   const session = store().sessions.get(id);
-  if (!session || session.closed || Date.now() - session.lastUsed > IDLE_MS) return null;
+  if (!session || session.closed || session.userId !== userId || Date.now() - session.lastUsed > IDLE_MS) return null;
   return session;
 }
 
-export async function listLiveSessions(signal: AbortSignal) {
+export async function listLiveSessions(userId: string, signal: AbortSignal) {
   const now = Date.now();
   const live = [...store().sessions.values()].filter(
-    (session) => !session.closed && now - session.lastUsed <= IDLE_MS,
+    (session) => session.userId === userId && !session.closed && now - session.lastUsed <= IDLE_MS,
   );
   const sessions: (SessionSnapshot & { serverId: string; serverName: string })[] = [];
   for (const session of live) {
@@ -163,16 +180,16 @@ export async function listLiveSessions(signal: AbortSignal) {
   return sessions;
 }
 
-export async function listConnectedTools(signal: AbortSignal) {
+export async function listConnectedTools(userId: string, signal: AbortSignal) {
   const now = Date.now();
   const live = [...store().sessions.values()].filter(
-    (session) => !session.closed && now - session.lastUsed <= IDLE_MS,
+    (session) => session.userId === userId && !session.closed && now - session.lastUsed <= IDLE_MS,
   );
   const connected: { serverName: string; sessionId: string; tools: ToolDefinition[] }[] = [];
   for (const session of live) {
     if (!session.tools) {
       try {
-        session.tools = await withSession(session.id, signal, async (client, active) => {
+        session.tools = await withSession(session.userId, session.id, signal, async (client, active) => {
           const listed = await client.listTools(undefined, { signal: active });
           return listed.tools.map(toolDefinition);
         });
@@ -192,7 +209,7 @@ export async function listConnectedTools(signal: AbortSignal) {
 }
 
 async function snapshot(session: LiveSession, signal: AbortSignal) {
-  return withSession(session.id, signal, async (client, active) => {
+  return withSession(session.userId, session.id, signal, async (client, active) => {
     const catalog = await readCatalog(client, active);
     const version = client.getServerVersion();
     const instructions = client.getInstructions()?.trim();
@@ -258,7 +275,7 @@ async function connectClient(config: McpServerConfig, signal: AbortSignal) {
 function remember(session: LiveSession) {
   const sessions = store();
   sessions.sessions.set(session.id, session);
-  sessions.byServer.set(session.serverId, session.id);
+  sessions.byServer.set(ownerKey(session.userId, session.serverId), session.id);
   touch(session);
 }
 
@@ -267,7 +284,7 @@ function take(id: string) {
   const session = store().sessions.get(id);
   if (!session || session.closed) throw missingSession();
   if (Date.now() - session.lastUsed > IDLE_MS) {
-    void closeSession(id);
+    void dropSession(session);
     throw expiredSession();
   }
   return session;
@@ -277,7 +294,7 @@ function touch(session: LiveSession) {
   session.lastUsed = Date.now();
   if (session.timer) clearTimeout(session.timer);
   const timer = setTimeout(() => {
-    void closeSession(session.id);
+    void dropSession(session);
   }, IDLE_MS);
   timer.unref?.();
   session.timer = timer;
@@ -291,6 +308,10 @@ function pairs(entries: KeyValuePair[]) {
     record[key] = entry.value;
   }
   return record;
+}
+
+function ownerKey(userId: string, serverId: string) {
+  return `${userId}:${serverId}`;
 }
 
 function missingSession() {

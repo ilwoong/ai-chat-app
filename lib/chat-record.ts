@@ -1,16 +1,8 @@
 import { IMAGE_DATA_LIMIT, imageMime } from "@/lib/inspector-image";
-import type { ChatMessage, ChatRole, ChatRoom, ChatStore, ChatToolCall, ChatToolImage, ChatToolState } from "@/lib/chat-types";
+import type { ChatMessage, ChatRole, ChatRoom, ChatToolCall, ChatToolImage, ChatToolState } from "@/lib/chat-types";
 
 export const CHAT_STORAGE_KEY = "ai-chat-history";
-const STORAGE_VERSION = 2;
 const TITLE_LIMIT = 40;
-
-type StoredStore = {
-  version: number;
-  activeId?: unknown;
-  rooms?: unknown;
-  messages?: unknown;
-};
 
 function isRole(value: unknown): value is ChatRole {
   return value === "user" || value === "assistant";
@@ -77,47 +69,6 @@ export function createRoom(messages: ChatMessage[] = []): ChatRoom {
     updatedAt: now,
     messages,
   };
-}
-
-function normalizeRoom(room: ChatRoom): ChatRoom {
-  return { ...room, customTitle: room.customTitle === true };
-}
-
-function isRoom(value: unknown): value is ChatRoom {
-  if (!value || typeof value !== "object") return false;
-  const room = value as Partial<ChatRoom>;
-  return (
-    typeof room.id === "string" &&
-    typeof room.title === "string" &&
-    typeof room.createdAt === "string" &&
-    typeof room.updatedAt === "string" &&
-    Array.isArray(room.messages) &&
-    room.messages.every(isChatMessage)
-  );
-}
-
-export function readLocalChat(): ChatStore | null | "corrupt" {
-  try {
-    const raw = localStorage.getItem(CHAT_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as StoredStore;
-
-    if (parsed.version === 1 && Array.isArray(parsed.messages)) {
-      const room = createRoom(parsed.messages.filter(isChatMessage));
-      return { activeId: room.id, rooms: [room] };
-    }
-
-    if (parsed.version === STORAGE_VERSION && Array.isArray(parsed.rooms)) {
-      const rooms = parsed.rooms.filter(isRoom).map(normalizeRoom);
-      if (rooms.length === 0) return { activeId: "", rooms: [] };
-      const activeId = rooms.some((room) => room.id === parsed.activeId) ? String(parsed.activeId) : rooms[0].id;
-      return { activeId, rooms };
-    }
-  } catch {
-    return "corrupt";
-  }
-
-  return "corrupt";
 }
 
 export function limitRoomTitle(title: string) {

@@ -35,3 +35,7 @@ export function useInspectorStorageError() {
 export function setInspectorServers(servers: McpServerConfig[]) {
   serversStore.commit(servers);
 }
+
+export function resetInspectorStore() {
+  serversStore.reset();
+}

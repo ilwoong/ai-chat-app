@@ -3,7 +3,7 @@
 import { isServerConfig } from "@/lib/inspector-config";
 import type { McpServerConfig } from "@/lib/inspector-types";
 import { getSupabase } from "@/lib/supabase/browser";
-import { ensureUserId } from "@/lib/supabase/session";
+import { requireUserId } from "@/lib/supabase/session";
 
 const STORAGE_KEY = "ai-chat-app:mcp-servers";
 
@@ -19,23 +19,18 @@ type ServerRow = {
 };
 
 export async function loadInspectorServers() {
-  const remote = await fetchRemote();
-  const local = readLocalServers();
-  if (local === "corrupt") return { servers: remote, corruptLocal: remote.length === 0 };
-  if (!local) return { servers: remote, corruptLocal: false };
-
-  const known = new Set(remote.map((server) => server.id));
-  const extra = local.filter((server) => !known.has(server.id));
-  const shouldWrite = remote.length === 0 ? local.length > 0 : extra.length > 0;
-  const servers = shouldWrite ? (remote.length === 0 ? local : [...remote, ...extra]) : remote;
-  if (shouldWrite) await replaceInspectorServers(servers);
-  localStorage.removeItem(STORAGE_KEY);
+  const servers = await fetchRemote();
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // 예전 브라우저 저장소를 지우지 못해도 계정 설정은 유지한다.
+  }
   return { servers, corruptLocal: false };
 }
 
 export async function replaceInspectorServers(servers: McpServerConfig[]) {
   const supabase = getSupabase();
-  await ensureUserId();
+  await requireUserId();
   const { error } = await supabase.rpc("replace_mcp_servers", {
     servers: servers.map((server) => ({
       id: server.id,
@@ -53,7 +48,7 @@ export async function replaceInspectorServers(servers: McpServerConfig[]) {
 
 async function fetchRemote() {
   const supabase = getSupabase();
-  await ensureUserId();
+  await requireUserId();
   const { data, error } = await supabase
     .from("mcp_servers")
     .select("id, name, transport, command, args, env, url, headers, position")
@@ -77,18 +72,4 @@ function toServer(row: ServerRow): McpServerConfig | null {
     headers: row.headers,
   };
   return isServerConfig(candidate) ? candidate : null;
-}
-
-function readLocalServers(): McpServerConfig[] | null | "corrupt" {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { version?: unknown; servers?: unknown };
-    if (parsed.version !== 1 || !Array.isArray(parsed.servers) || !parsed.servers.every(isServerConfig)) {
-      return "corrupt";
-    }
-    return parsed.servers;
-  } catch {
-    return "corrupt";
-  }
 }

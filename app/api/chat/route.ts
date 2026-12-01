@@ -1,6 +1,7 @@
 import { parseChatRequest } from "@/lib/chat-request";
 import { runChatTurn } from "@/lib/chat-tools";
 import { isAbortError } from "@/lib/gemini-error";
+import { requireApiUser } from "@/lib/supabase/api-user";
 
 function jsonError(message: string, status: number) {
   return Response.json({ error: message }, { status });
@@ -11,6 +12,9 @@ function sseEvent(encoder: TextEncoder, payload: unknown) {
 }
 
 export async function POST(request: Request) {
+  const user = await requireApiUser(request);
+  if (!user) return jsonError("로그인이 필요합니다.", 401);
+
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   const model = process.env.GEMINI_MODEL?.trim();
   if (!apiKey || !model) {
@@ -36,7 +40,7 @@ export async function POST(request: Request) {
 
       try {
         await runChatTurn(
-          { apiKey, model, messages, signal: abort.signal },
+          { apiKey, model, messages, signal: abort.signal, userId: user.id },
           {
             text: (text) => controller.enqueue(sseEvent(encoder, { text })),
             tool: (tool) => controller.enqueue(sseEvent(encoder, { tool })),

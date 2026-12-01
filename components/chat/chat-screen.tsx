@@ -4,6 +4,7 @@ import { Cable, PanelLeft } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { AccountMenu } from "@/components/auth/account-menu";
 import { ChatSidebar } from "@/components/chat/chat-sidebar";
 import { Composer } from "@/components/chat/composer";
 import { MessageList } from "@/components/chat/message-list";
@@ -23,6 +24,7 @@ import {
   useChatStore,
 } from "@/lib/chat-storage";
 import type { ChatMessage, ChatToolCall } from "@/lib/chat-types";
+import { authorizedInit } from "@/lib/supabase/session";
 
 const EMPTY_MESSAGES: ChatMessage[] = [];
 
@@ -53,7 +55,7 @@ function applyToolResult(
 
 async function loadMcpSummary(signal: AbortSignal) {
   try {
-    const response = await fetch("/api/mcp/sessions", { signal });
+    const response = await fetch("/api/mcp/sessions", await authorizedInit({ method: "GET", signal }));
     if (!response.ok) return "연결된 MCP 서버 없음";
     const body = (await response.json()) as { servers?: { name?: unknown; toolCount?: unknown }[] };
     const servers = Array.isArray(body.servers) ? body.servers : [];
@@ -154,14 +156,17 @@ export function ChatScreen({ model }: ChatScreenProps) {
     let received = "";
 
     try {
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: history.map(({ role, content }) => ({ role, content })),
+      const response = await fetch(
+        "/api/chat",
+        await authorizedInit({
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            messages: history.map(({ role, content }) => ({ role, content })),
+          }),
+          signal: controller.signal,
         }),
-        signal: controller.signal,
-      });
+      );
 
       if (!response.ok) throw new Error(await readError(response));
 
@@ -299,6 +304,7 @@ export function ChatScreen({ model }: ChatScreenProps) {
             </p>
           </div>
           <div className="ml-auto flex items-center gap-2">
+            <AccountMenu />
             <ThemeToggle />
             <Link
               href="/inspector"
@@ -345,8 +351,8 @@ export function ChatScreen({ model }: ChatScreenProps) {
           onStop={handleStop}
         />
         <p className="mx-auto w-full max-w-3xl px-4 pb-4 text-xs text-muted-foreground">
-          대화는 이 브라우저의 익명 계정으로 Supabase에 저장됩니다. 브라우저 데이터를 지우면 다시 열 수 없습니다. 공용
-          PC에서는 민감한 내용을 남기지 마세요. / 는 프롬프트 힌트입니다.
+          대화는 로그인한 이메일 계정의 채팅방으로 Supabase에 저장됩니다. 공용 PC에서는 로그아웃하고, 민감한 내용을
+          남기지 마세요. / 는 프롬프트 힌트입니다.
         </p>
       </div>
     </div>

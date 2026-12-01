@@ -42,6 +42,10 @@ export function flushChatStore() {
   chatStore.flush();
 }
 
+export function resetChatStore() {
+  chatStore.reset();
+}
+
 export function updateRoomMessages(
   roomId: string,
   next: ChatMessage[] | ((current: ChatMessage[]) => ChatMessage[]),

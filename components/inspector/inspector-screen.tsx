@@ -4,6 +4,7 @@ import { Cable, PanelLeft } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { AccountMenu } from "@/components/auth/account-menu";
 import { CapabilityBrowser } from "@/components/inspector/capability-browser";
 import { ConfigDialog } from "@/components/inspector/config-dialog";
 import { ConnectionForm } from "@/components/inspector/connection-form";
@@ -279,6 +280,7 @@ export function InspectorScreen() {
           <p className="truncate text-xs text-muted-foreground">서버를 연결하고 도구, 리소스, 프롬프트를 확인합니다.</p>
         </div>
         <div className="ml-auto flex items-center gap-2">
+          <AccountMenu />
           <ThemeToggle />
           <Link href="/" className={buttonVariants({ variant: "outline", size: "sm" })}>
             채팅
