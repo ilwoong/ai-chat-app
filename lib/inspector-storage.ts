@@ -1,61 +1,110 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
-import { isServerConfig } from "@/lib/inspector-config";
+import { loadInspectorServers, replaceInspectorServers } from "@/lib/inspector-remote";
 import type { McpServerConfig } from "@/lib/inspector-types";
+import { storageErrorMessage } from "@/lib/supabase/errors";
+import { createFlushController } from "@/lib/supabase/flush";
 
-const STORAGE_KEY = "ai-chat-app:mcp-servers";
 const CHANGE_EVENT = "ai-chat-app:mcp-servers-change";
 const EMPTY_SERVERS: McpServerConfig[] = [];
 
-let cache: McpServerConfig[] | null = null;
+let snapshot: McpServerConfig[] = EMPTY_SERVERS;
+let acked: McpServerConfig[] = EMPTY_SERVERS;
+let ready = false;
+let storageError: string | null = null;
+let hydration: Promise<void> | null = null;
 
-function subscribe(onStoreChange: () => void) {
-  const onStorage = (event: StorageEvent) => {
-    if (event.key !== STORAGE_KEY) return;
-    cache = null;
-    onStoreChange();
-  };
-  window.addEventListener("storage", onStorage);
-  window.addEventListener(CHANGE_EVENT, onStoreChange);
-  return () => {
-    window.removeEventListener("storage", onStorage);
-    window.removeEventListener(CHANGE_EVENT, onStoreChange);
-  };
+const queue = createFlushController({
+  write: persistSnapshot,
+  onError: (error) => setStorageError(storageErrorMessage(error)),
+  onSuccess: () => setStorageError(null),
+});
+
+function emitChange() {
+  window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
-function readServers() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return EMPTY_SERVERS;
-    const parsed = JSON.parse(raw) as { version?: unknown; servers?: unknown };
-    if (parsed.version !== 1 || !Array.isArray(parsed.servers) || !parsed.servers.every(isServerConfig)) {
-      return EMPTY_SERVERS;
+function setStorageError(message: string | null) {
+  if (storageError === message) return;
+  storageError = message;
+  emitChange();
+}
+
+function subscribe(onStoreChange: () => void) {
+  window.addEventListener(CHANGE_EVENT, onStoreChange);
+  return () => window.removeEventListener(CHANGE_EVENT, onStoreChange);
+}
+
+async function persistSnapshot() {
+  if (!ready || serversEqual(acked, snapshot)) return;
+  const target = snapshot;
+  await replaceInspectorServers(target);
+  if (snapshot === target) {
+    acked = target;
+    try {
+      const channel = new BroadcastChannel(CHANGE_EVENT);
+      channel.postMessage(target);
+      channel.close();
+    } catch {
+      // 다른 탭 알림이 실패해도 저장은 유지한다.
     }
-    return parsed.servers;
-  } catch {
-    return EMPTY_SERVERS;
   }
 }
 
-function getSnapshot() {
-  if (!cache) cache = readServers();
-  return cache;
+function ensureHydrated() {
+  if (!hydration) {
+    hydration = hydrate().catch((error: unknown) => {
+      hydration = null;
+      throw error;
+    });
+  }
+  return hydration;
 }
 
-function subscribeReady() {
-  return () => {};
+async function hydrate() {
+  const loaded = await loadInspectorServers();
+  snapshot = loaded.servers;
+  acked = loaded.servers;
+  ready = true;
+  if (loaded.corruptLocal) setStorageError("이 브라우저에 저장된 MCP 서버 설정을 읽지 못했습니다.");
+  emitChange();
+  const channel = new BroadcastChannel(CHANGE_EVENT);
+  channel.onmessage = (event: MessageEvent<McpServerConfig[]>) => {
+    if (!Array.isArray(event.data) || !event.data.every(isPeerServer)) return;
+    snapshot = event.data;
+    acked = event.data;
+    emitChange();
+  };
+  window.addEventListener("pagehide", () => queue.flush());
+}
+
+function isPeerServer(value: unknown): value is McpServerConfig {
+  if (!value || typeof value !== "object") return false;
+  const server = value as Partial<McpServerConfig>;
+  return typeof server.id === "string" && typeof server.name === "string" && typeof server.transport === "string";
 }
 
 export function useInspectorServers() {
-  const servers = useSyncExternalStore(subscribe, getSnapshot, () => EMPTY_SERVERS);
-  const ready = useSyncExternalStore(subscribeReady, () => true, () => false);
-  return { servers, ready };
+  useEffect(() => {
+    void ensureHydrated().catch((error: unknown) => setStorageError(storageErrorMessage(error)));
+  }, []);
+  const servers = useSyncExternalStore(subscribe, () => snapshot, () => EMPTY_SERVERS);
+  const readyNow = useSyncExternalStore(subscribe, () => ready, () => false);
+  return { servers, ready: readyNow };
+}
+
+export function useInspectorStorageError() {
+  return useSyncExternalStore(subscribe, () => storageError, () => null);
 }
 
 export function setInspectorServers(servers: McpServerConfig[]) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, servers }));
-  cache = servers;
-  window.dispatchEvent(new Event(CHANGE_EVENT));
+  snapshot = servers;
+  emitChange();
+  queue.schedule();
+}
+
+function serversEqual(left: McpServerConfig[], right: McpServerConfig[]) {
+  return left === right || JSON.stringify(left) === JSON.stringify(right);
 }

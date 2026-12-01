@@ -38,3 +38,8 @@ export type ChatRoom = {
   updatedAt: string;
   messages: ChatMessage[];
 };
+
+export type ChatStore = {
+  activeId: string;
+  rooms: ChatRoom[];
+};

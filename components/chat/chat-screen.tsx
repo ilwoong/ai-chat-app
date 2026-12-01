@@ -7,16 +7,19 @@ import { useEffect, useRef, useState } from "react";
 import { ChatSidebar } from "@/components/chat/chat-sidebar";
 import { Composer } from "@/components/chat/composer";
 import { MessageList } from "@/components/chat/message-list";
+import { StorageAlert } from "@/components/storage-alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { readChatStream } from "@/lib/chat-stream";
 import {
   createChatRoom,
   deleteChatRoom,
+  flushChatStore,
   renameChatRoom,
   selectChatRoom,
   updateRoomMessages,
+  useChatReady,
+  useChatStorageError,
   useChatStore,
-  useIsClient,
 } from "@/lib/chat-storage";
 import type { ChatMessage, ChatToolCall } from "@/lib/chat-types";
 import { cn } from "@/lib/utils";
@@ -82,7 +85,8 @@ async function readError(response: Response) {
 
 export function ChatScreen({ model }: ChatScreenProps) {
   const store = useChatStore();
-  const hydrated = useIsClient();
+  const hydrated = useChatReady();
+  const storageError = useChatStorageError();
   const active = store.rooms.find((room) => room.id === store.activeId);
   const messages = active ? active.messages : EMPTY_MESSAGES;
   const [draft, setDraft] = useState("");
@@ -130,6 +134,7 @@ export function ChatScreen({ model }: ChatScreenProps) {
     if (roomId && assistantId) {
       updateRoomMessages(roomId, (current) => current.filter((message) => keepAssistant(message, assistantId)));
     }
+    flushChatStore();
     setError(null);
     setStreaming(false);
   }
@@ -204,6 +209,7 @@ export function ChatScreen({ model }: ChatScreenProps) {
         setError(caught instanceof Error ? caught.message : "응답을 가져오지 못했습니다.");
       }
     } finally {
+      flushChatStore();
       if (abortRef.current === controller) abortRef.current = null;
       if (requestId.current === id) {
         streamingRoomRef.current = null;
@@ -264,6 +270,7 @@ export function ChatScreen({ model }: ChatScreenProps) {
         rooms={store.rooms}
         activeId={store.activeId}
         hydrated={hydrated}
+        status={hydrated ? null : storageError}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         onCreate={handleCreate}
@@ -301,7 +308,19 @@ export function ChatScreen({ model }: ChatScreenProps) {
           </Link>
         </header>
 
-        <MessageList messages={messages} hydrated={hydrated} streaming={streaming} bottomRef={bottomRef} />
+        <MessageList
+          messages={messages}
+          hydrated={hydrated}
+          status={hydrated ? null : storageError}
+          streaming={streaming}
+          bottomRef={bottomRef}
+        />
+
+        {storageError && hydrated ? (
+          <div className="mx-auto flex w-full max-w-3xl px-4 pb-2">
+            <StorageAlert message={storageError} />
+          </div>
+        ) : null}
 
         {error ? (
           <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 pb-2">
@@ -317,13 +336,14 @@ export function ChatScreen({ model }: ChatScreenProps) {
         <Composer
           value={draft}
           streaming={streaming}
+          disabled={!hydrated}
           onChange={setDraft}
           onSubmit={handleSubmit}
           onStop={handleStop}
         />
         <p className="mx-auto w-full max-w-3xl px-4 pb-4 text-xs text-muted-foreground">
-          대화는 이 브라우저의 localStorage에만 저장됩니다. 공용 PC에서는 민감한 내용을 남기지 마세요. / 는
-          프롬프트 힌트입니다.
+          대화는 이 브라우저의 익명 계정으로 Supabase에 저장됩니다. 브라우저 데이터를 지우면 다시 열 수 없습니다. 공용
+          PC에서는 민감한 내용을 남기지 마세요. / 는 프롬프트 힌트입니다.
         </p>
       </div>
     </div>

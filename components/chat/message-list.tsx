@@ -4,22 +4,28 @@ import type { RefObject } from "react";
 
 import { MarkdownMessage } from "@/components/chat/markdown-message";
 import { ToolCallCard } from "@/components/chat/tool-call-card";
+import { StorageAlert } from "@/components/storage-alert";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { ChatMessage } from "@/lib/chat-types";
 
 type MessageListProps = {
   messages: ChatMessage[];
   hydrated: boolean;
+  status?: string | null;
   streaming: boolean;
   bottomRef: RefObject<HTMLDivElement | null>;
 };
 
-export function MessageList({ messages, hydrated, streaming, bottomRef }: MessageListProps) {
+export function MessageList({ messages, hydrated, status, streaming, bottomRef }: MessageListProps) {
   return (
     <ScrollArea className="min-h-0 flex-1">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6">
         {!hydrated ? (
-          <p className="text-sm text-muted-foreground">대화를 불러오는 중...</p>
+          status ? (
+            <StorageAlert message={status} />
+          ) : (
+            <p className="text-sm text-muted-foreground">대화를 불러오는 중...</p>
+          )
         ) : messages.length === 0 ? (
           <div className="flex flex-col gap-2 py-16 text-center">
             <h2 className="text-lg font-medium">대화를 시작해 보세요</h2>

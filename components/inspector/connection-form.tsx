@@ -117,7 +117,7 @@ export function ConnectionForm({
           />
           <KeyValueEditor
             label="환경 변수"
-            description="이 브라우저의 localStorage에만 저장됩니다."
+            description="이 브라우저의 익명 계정으로 Supabase에 저장됩니다."
             pairs={server.env}
             keyLabel="이름"
             valueLabel="값"
@@ -145,7 +145,7 @@ export function ConnectionForm({
           </div>
           <KeyValueEditor
             label="요청 헤더"
-            description="인증 헤더를 넣을 수 있습니다. 이 브라우저의 localStorage에만 저장됩니다."
+            description="인증 헤더를 넣을 수 있습니다. 이 브라우저의 익명 계정으로 Supabase에 저장됩니다."
             pairs={server.headers}
             keyLabel="헤더"
             valueLabel="값"

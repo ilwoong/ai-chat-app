@@ -8,6 +8,7 @@ import { CapabilityBrowser } from "@/components/inspector/capability-browser";
 import { ConfigDialog } from "@/components/inspector/config-dialog";
 import { ConnectionForm } from "@/components/inspector/connection-form";
 import { ServerSidebar } from "@/components/inspector/server-sidebar";
+import { StorageAlert } from "@/components/storage-alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -25,7 +26,7 @@ import {
   releaseInspectorSession,
 } from "@/lib/inspector-api";
 import { parseServers, serializeServers, validateServer } from "@/lib/inspector-config";
-import { setInspectorServers, useInspectorServers } from "@/lib/inspector-storage";
+import { setInspectorServers, useInspectorServers, useInspectorStorageError } from "@/lib/inspector-storage";
 import type { CapabilityCatalog, McpServerConfig } from "@/lib/inspector-types";
 import { cn } from "@/lib/utils";
 
@@ -58,6 +59,7 @@ function createServer(servers: McpServerConfig[]): McpServerConfig {
 
 export function InspectorScreen() {
   const { servers, ready } = useInspectorServers();
+  const storageError = useInspectorStorageError();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [runtime, setRuntime] = useState<Record<string, Runtime>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -295,8 +297,13 @@ export function InspectorScreen() {
           onExport={() => setConfigMode("export")}
         />
         <main className="flex min-w-0 flex-1 flex-col">
+          {ready && storageError ? <StorageAlert message={storageError} className="px-4 pt-4" /> : null}
           {!ready ? (
-            <p className="px-4 py-6 text-sm text-muted-foreground">설정을 불러오는 중...</p>
+            storageError ? (
+              <StorageAlert message={storageError} className="px-4 py-6" />
+            ) : (
+              <p className="px-4 py-6 text-sm text-muted-foreground">설정을 불러오는 중...</p>
+            )
           ) : !selected ? (
             <EmptyInspector onAdd={addServer} />
           ) : activeRuntime ? (

@@ -3,6 +3,7 @@
 import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { StorageAlert } from "@/components/storage-alert";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { ChatRoom } from "@/lib/chat-types";
@@ -12,6 +13,7 @@ type ChatSidebarProps = {
   rooms: ChatRoom[];
   activeId: string;
   hydrated: boolean;
+  status?: string | null;
   open: boolean;
   onClose: () => void;
   onCreate: () => void;
@@ -24,6 +26,7 @@ export function ChatSidebar({
   rooms,
   activeId,
   hydrated,
+  status,
   open,
   onClose,
   onCreate,
@@ -94,7 +97,11 @@ export function ChatSidebar({
         </div>
         <ScrollArea className="min-h-0 flex-1">
           {!hydrated ? (
-            <p className="px-3 text-sm text-muted-foreground">대화를 불러오는 중...</p>
+            status ? (
+              <StorageAlert message={status} className="px-3" />
+            ) : (
+              <p className="px-3 text-sm text-muted-foreground">대화를 불러오는 중...</p>
+            )
           ) : (
             <ul className="flex flex-col gap-1 px-2 pb-4" aria-label="채팅방 목록">
               {ordered.map((room) => {

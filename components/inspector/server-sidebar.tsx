@@ -66,11 +66,11 @@ export function ServerSidebar({
             </Button>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={onImport}>
+            <Button type="button" variant="outline" size="sm" onClick={onImport} disabled={!ready}>
               <Upload />
               가져오기
             </Button>
-            <Button type="button" variant="outline" size="sm" onClick={onExport}>
+            <Button type="button" variant="outline" size="sm" onClick={onExport} disabled={!ready}>
               <Download />
               내보내기
             </Button>

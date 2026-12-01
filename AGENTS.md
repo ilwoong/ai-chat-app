@@ -19,8 +19,8 @@
 ### Immutable
 
 - 시크릿은 `.env.local`에만 둔다. `.env*`는 커밋하지 않고, 클라이언트 번들, 로그, 응답에 넣지 않는다.
-- Gemini를 포함한 LLM 호출과 MCP 서버 통신은 서버에서만 한다. 브라우저에서 외부 API를 직접 호출하지 않는다.
-- MVP 저장소는 `localStorage`다. 서버 DB, ORM, 마이그레이션을 도입하거나 실행하지 않는다.
+- Gemini를 포함한 LLM 호출과 MCP 서버 통신은 서버에서만 한다. 브라우저에서 LLM이나 MCP 서버를 직접 호출하지 않는다.
+- 대화와 MCP 서버 설정은 Supabase Postgres에 저장한다. 브라우저는 `NEXT_PUBLIC_SUPABASE_URL`과 publishable key로만 접속하고, 익명 로그인 세션의 `auth.uid()`에 해당하는 행만 RLS로 읽고 쓴다. service role 키는 클라이언트에 넣지 않는다. ORM은 쓰지 않는다. 스키마 변경은 Supabase 마이그레이션으로 한다.
 - `next.config.ts`의 `cacheComponents`와 `partialPrefetching`을 끄지 않는다.
 - 소스 파일은 500줄을 넘기지 않는다. 넘기면 책임을 나눠 분리한다.
 
@@ -36,7 +36,7 @@
 ### Don't
 
 - API 키를 소스에 하드코딩하지 않는다.
-- 요청 없이 전역 상태 라이브러리, 인증, ORM을 추가하지 않는다.
+- 요청 없이 전역 상태 라이브러리, 로그인 화면, ORM을 추가하지 않는다. 브라우저별 데이터 분리에 쓰는 Supabase 익명 로그인은 예외다.
 - shadcn/ui에 있는 프리미티브를 직접 다시 만들지 않는다.
 - `clsx`와 `tailwind-merge`를 새로 도입하지 않는다. 클래스 합성은 `cn`을 사용한다.
 - 테마를 `prefers-color-scheme`로 되돌리지 않는다. 다크 모드는 `html`의 `dark` 클래스다.
