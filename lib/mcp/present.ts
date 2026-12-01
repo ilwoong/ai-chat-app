@@ -1,5 +1,6 @@
 import type { CallToolResult, ContentBlock, GetPromptResult, ReadResourceResult } from "@modelcontextprotocol/client";
 
+import { imageMime, prepareImage } from "@/lib/inspector-image";
 import type {
   InspectorContent,
   PromptGetResult,
@@ -39,6 +40,9 @@ function presentResource(resource: ReadResourceResult["contents"][number]): Reso
   if ("text" in resource) {
     return { uri: resource.uri, mimeType: resource.mimeType, text: clipText(resource.text) };
   }
+  const image = presentImage(resource.mimeType, resource.blob);
+  if (image.data) return { uri: resource.uri, mimeType: image.mimeType, blob: image.data };
+  if (imageMime(resource.mimeType)) return { uri: resource.uri, mimeType: resource.mimeType, blobNote: image.text };
   const clipped = clipData(resource.blob);
   return {
     uri: resource.uri,
@@ -55,7 +59,7 @@ function presentBlock(block: ContentBlock): InspectorContent {
     case "text":
       return { type: "text", text: clipText(block.text) };
     case "image":
-      return presentMedia("image", "이미지", block.mimeType, block.data);
+      return presentImage(block.mimeType, block.data);
     case "audio":
       return presentMedia("audio", "오디오", block.mimeType, block.data);
     case "resource_link":
@@ -75,6 +79,9 @@ function presentBlock(block: ContentBlock): InspectorContent {
           text: clipText(block.resource.text),
         };
       }
+      if (imageMime(block.resource.mimeType)) {
+        return presentImage(block.resource.mimeType, block.resource.blob, { uri: block.resource.uri });
+      }
       return {
         type: "resource",
         uri: block.resource.uri,
@@ -85,6 +92,22 @@ function presentBlock(block: ContentBlock): InspectorContent {
     default:
       return { type: "unknown", text: "표시할 수 없는 내용입니다." };
   }
+}
+
+function presentImage(
+  mimeType: string | undefined,
+  data: string,
+  extra?: Pick<InspectorContent, "uri" | "name">,
+): InspectorContent {
+  const prepared = prepareImage(mimeType, data);
+  if (prepared && prepared !== "too-large") {
+    return { type: "image", mimeType: prepared.mime, data: prepared.data, ...extra };
+  }
+  const text =
+    prepared === "too-large"
+      ? `이미지가 너무 커서 표시하지 않습니다. base64 ${data.replace(/\s/g, "").length}자입니다.`
+      : "이미지를 표시할 수 없습니다.";
+  return { type: "image", mimeType, text, ...extra };
 }
 
 function presentMedia(type: string, label: string, mimeType: string, data: string): InspectorContent {
